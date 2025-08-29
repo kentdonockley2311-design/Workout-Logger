@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Workout Logger — Beta</title>
+
+  <!-- Simple, dependency‑free styling -->
+  <style>
+    :root{
+      --bg:#0f172a;--card:#111827;--muted:#9ca3af;--text:#e5e7eb;--accent:#22c55e;--accent2:#38bdf8;--warn:#f59e0b;--danger:#ef4444;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial; background:linear-gradient(135deg,#0b1022,#0f172a); color:var(--text);}    
+    header{position:sticky;top:0;z-index:5;backdrop-filter:saturate(120%) blur(6px);background:rgba(15,23,42,.7);border-bottom:1px solid #1f2937}
+    .wrap{max-width:1050px;margin:auto;padding:16px}
+    h1{font-size:clamp(20px,3vw,28px);margin:0}
+    .row{display:flex;gap:12px;flex-wrap:wrap}
+    .card{background:var(--card);border:1px solid #1f2937;border-radius:14px;padding:14px}
+    .card h2{margin:0 0 10px;font-size:18px}
+    label{font-size:12px;color:var(--muted)}
+    input,select,button,textarea{background:#0b1221;color:var(--text);border:1px solid #1f2937;border-radius:10px;padding:10px;font-size:14px}
+    select{appearance:none}
+    button{cursor:pointer}
+    button.primary{background:var(--accent);border-color:transparent;color:#06210f;font-weight:700}
+    button.secondary{background:#0b1221}
+    button.link{background:transparent;border:0;color:var(--accent2);padding:0}
+    button.ghost{background:transparent;border-color:#243041}
+    button.danger{background:var(--danger);color:white;border-color:transparent}
+    .grid{display:grid;gap:12px}
+    .grid.cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .grid.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .muted{color:var(--muted)}
+    .pill{display:inline-flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid #243041;border-radius:999px;background:#0b1221}
+    .exercise{display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:12px;border:1px dashed #243041}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;border-bottom:1px solid #1f2937;text-align:left}
+    tr:hover td{background:#0b1221}
+    details{border:1px solid #243041;border-radius:12px;background:#0b1221}
+    details summary{cursor:pointer;padding:10px;border-radius:12px;font-weight:600}
+    .footer{opacity:.8;font-size:12px;margin:24px 0}
+    .tag{background:#0b1221;color:#93c5fd;border:1px solid #243041;padding:2px 8px;border-radius:999px;margin-left:8px;font-size:12px}
+    .timer{font-variant-numeric:tabular-nums;font-weight:700}
+    .inline-form{display:flex;gap:8px;flex-wrap:wrap}
+    .chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:#0b1221;border:1px solid #243041}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap row" style="align-items:center;justify-content:space-between">
+      <h1>🏋️‍♂️ Workout Logger <span class="muted" style="font-weight:500">(Beta)</span></h1>
+      <div class="row">
+        <button id="btn-export" class="secondary">Export CSV</button>
+        <button id="btn-backup" class="secondary">Backup (JSON)</button>
+        <label class="pill"><input id="unitToggle" type="checkbox"/> &nbsp; Use lbs</label>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap grid cols-2" style="margin-top:14px">
+    <!-- SESSION / CONTROLS -->
+    <section class="card grid" style="align-content:start">
+      <h2>Session</h2>
+      <div class="grid cols-3">
+        <div>
+          <label>Date</label>
+          <input type="date" id="date" />
+        </div>
+        <div>
+          <label>Split</label>
+          <select id="split">
+            <option>Push</option>
+            <option>Pull</option>
+            <option>Legs</option>
+            <option>Upper</option>
+            <option>Lower</option>
+            <option>Full Body</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div>
+          <label>Rest timer (sec)</label>
+          <input id="restSec" type="number" min="15" max="600" step="5" value="90"/>
+        </div>
+      </div>
+      <div class="row">
+        <button id="newSession" class="ghost">New session</button>
+        <button id="saveSession" class="primary">Save session</button>
+      </div>
+      <div id="lastSave" class="muted"></div>
+      <div class="muted">Tip: add your exercises below, tap <b>+ Set</b> to log weight × reps × RPE. Timer starts automatically.</div>
+    </section>
+
+    <!-- TIMER / QUICK STATS -->
+    <section class="card grid" style="align-content:start">
+      <h2>Rest timer</h2>
+      <div class="row" style="align-items:center;gap:14px">
+        <div class="timer" id="timer">00:00</div>
+        <button id="startTimer" class="secondary">Start</button>
+        <button id="stopTimer" class="secondary">Stop</button>
+        <button id="resetTimer" class="ghost">Reset</button>
+      </div>
+      <div class="row">
+        <div class="chip">Sets today: <b id="setsToday">0</b></div>
+        <div class="chip">Volume: <b id="volToday">0</b> <span id="unitVol">kg</span></div>
+      </div>
+    </section>
+
+    <!-- EXERCISE BUILDER -->
+    <section class="card grid" style="grid-column:1/-1">
+      <h2>Add exercise</h2>
+      <div class="inline-form">
+        <select id="exercisePicker"></select>
+        <input id="customExercise" type="text" placeholder="…or type a custom exercise name"/>
+        <button id="addExercise" class="secondary">Add</button>
+      </div>
+      <div class="muted">Default lists are tailored for your split. You can add any custom move (e.g., "Seated cable lateral raise").</div>
+    </section>
+
+    <!-- CURRENT EXERCISES -->
+    <section class="card" style="grid-column:1/-1">
+      <h2>Today’s plan</h2>
+      <div id="exList" class="grid" style="gap:14px"></div>
+    </section>
+
+    <!-- HISTORY -->
+    <section class="card" style="grid-column:1/-1">
+      <h2>History</h2>
+      <div id="history"></div>
+    </section>
+
+    <div class="footer muted" style="grid-column:1/-1">
+      <div>Local-only • Your data is saved privately in your browser (no sign-in). Export regularly for backups.</div>
+    </div>
+  </main>
+
+  <template id="exerciseTpl">
+    <div class="exercise">
+      <div>
+        <div style="font-weight:700" class="ex-name"></div>
+        <div class="muted small ex-note"></div>
+        <div class="muted" style="margin-top:6px">Best set <span class="tag ex-best">–</span> • Last session <span class="tag ex-last">–</span></div>
+      </div>
+      <div class="inline-form">
+        <input class="w" type="number" min="0" step="0.5" placeholder="kg" style="width:96px">
+        <input class="r" type="number" min="1" step="1" placeholder="reps" style="width:82px">
+        <input class="e" type="number" min="5" max="10" step="0.5" placeholder="RPE" style="width:82px">
+        <button class="addSet secondary">+ Set</button>
+        <button class="copyPrev ghost">⟲</button>
+        <button class="deleteEx danger">×</button>
+      </div>
+    </div>
+    <div style="margin-top:8px">
+      <table class="ex-table">
+        <thead><tr><th>#</th><th>Weight</th><th>Reps</th><th>RPE</th><th>Est.1RM</th><th>Notes</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </template>
+
+  <script>
+  // ===== Utilities =====
+  const $ = s => document.querySelector(s);
+  const $$ = s => Array.from(document.querySelectorAll(s));
+  const fmt = n => Number(n).toLocaleString(undefined,{maximumFractionDigits:1});
+  const todayISO = () => new Date().toISOString().slice(0,10);
+  const epley = (w,r) => w*(1+r/30);
+
+  // ===== Data layer (localStorage) =====
+  const KEY = 'wl_data_v1';
+  const load = () => JSON.parse(localStorage.getItem(KEY)||'{"sessions":[],"unit":"kg"}');
+  const save = (data) => localStorage.setItem(KEY, JSON.stringify(data));
+  let DB = load();
+
+  // ===== Defaults =====
+  const DEFAULTS = {
+    Push:[
+      'Machine chest press','Incline DB press','Seated DB shoulder press',
+      'Seated cable lateral raise','Cable rear delt pull','Overhead triceps extension','Triceps pushdown'
+    ],
+    Pull:[
+      'Lat pulldown','Chest-supported row','Single-arm cable row','Face pull','Cable rear delt pull','EZ-bar curl','Incline DB curl'
+    ],
+    Legs:[
+      'Back squat','Leg press','Romanian deadlift','Leg curl','Leg extension','Standing calf raise','Seated calf raise'
+    ],
+    Upper:['Bench press','Incline DB press','Row','Pulldown','Lateral raise','Face pull','Pushdown'],
+    Lower:['Squat','RDL','Leg press','Curl','Extension','Calf raise'],
+    'Full Body':['Bench press','Row','Squat','Pulldown','Lateral raise']
+  };
+
+  // ===== State for an in-progress session =====
+  let session = {
+    date: todayISO(),
+    split: 'Push',
+    restSec: 90,
+    exercises: [] // {name, sets:[{w,r,e,notes}], notes}
+  };
+
+  // ===== Timer =====
+  let t=null, remain=0;
+  function renderTimer(){
+    const m = String(Math.floor(remain/60)).padStart(2,'0');
+    const s = String(Math.floor(remain%60)).padStart(2,'0');
+    $('#timer').textContent = `${m}:${s}`;
+  }
+  function startTimer(sec){
+    if(sec) remain=sec; if(!remain) remain = Number($('#restSec').value||90);
+    clearInterval(t);
+    renderTimer();
+    t=setInterval(()=>{ remain=Math.max(0,remain-1); renderTimer(); if(remain<=0) clearInterval(t); },1000);
+  }
+  const stopTimer=()=>{ clearInterval(t); };
+  const resetTimer=()=>{ remain=0; renderTimer(); };
+
+  // ===== Render helpers =====
+  function setUnitUI(){
+    const isLbs = DB.unit==='lb';
+    $('#unitToggle').checked = isLbs;
+    $('#unitVol').textContent = isLbs? 'lb':'kg';
+  }
+
+  function populateExercisePicker(){
+    const picker = $('#exercisePicker');
+    picker.innerHTML='';
+    (DEFAULTS[session.split]||[]).forEach(n=>{
+      const o=document.createElement('option'); o.textContent=n; picker.appendChild(o);
+    });
+  }
+
+  function renderExList(){
+    const exList = $('#exList');
+    exList.innerHTML='';
+    session.exercises.forEach((ex,idx)=>{
+      const tpl = document.getElementById('exerciseTpl');
+      const node = tpl.content.cloneNode(true);
+      node.querySelector('.ex-name').textContent = ex.name;
+
+      // Best/last set using history
+      const {best,last} = getBestAndLast(ex.name);
+      node.querySelector('.ex-best').textContent = best? `${fmt(best.w)}×${best.r}`: '–';
+      node.querySelector('.ex-last').textContent = last? `${fmt(last.w)}×${last.r}`: '–';
+
+      const tbody = node.querySelector('tbody');
+      ex.sets.forEach((s,i)=>tbody.appendChild(renderSetRow(ex, idx, i, s)));
+
+      // Wire buttons
+      node.querySelector('.addSet').addEventListener('click',()=>{
+        const w = parseFloat(node.querySelector('.w').value||0);
+        const r = parseInt(node.querySelector('.r').value||0,10);
+        const e = parseFloat(node.querySelector('.e').value||0);
+        if(!w||!r){ alert('Enter weight and reps'); return; }
+        ex.sets.push({w,r,e,notes:''});
+        tbody.appendChild(renderSetRow(ex, idx, ex.sets.length-1, ex.sets[ex.sets.length-1]));
+        node.querySelector('.w').value=''; node.querySelector('.r').value=''; node.querySelector('.e').value='';
+        bumpStats(); startTimer();
+      });
+      node.querySelector('.copyPrev').title='Copy last session best set';
+      node.querySelector('.copyPrev').addEventListener('click',()=>{
+        const {last} = getBestAndLast(ex.name);
+        if(last){ node.querySelector('.w').value=last.w; node.querySelector('.r').value=last.r; }
+      });
+      node.querySelector('.deleteEx').addEventListener('click',()=>{
+        if(confirm('Remove exercise and its sets?')){ session.exercises.splice(idx,1); renderExList(); bumpStats(); }
+      });
+
+      exList.appendChild(node);
+    });
+  }
+
+  function renderSetRow(ex, exIdx, setIdx, s){
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${setIdx+1}</td>
+      <td>${fmt(s.w)} ${DB.unit}</td>
+      <td>${s.r}</td>
+      <td>${s.e||''}</td>
+      <td>${fmt(epley(s.w,s.r))} ${DB.unit}</td>
+      <td contenteditable="true" class="cell-notes">${s.notes||''}</td>
+      <td><button class="link">Delete</button></td>`;
+    tr.querySelector('.cell-notes').addEventListener('input',ev=>{ s.notes = ev.target.textContent; });
+    tr.querySelector('button').addEventListener('click',()=>{ ex.sets.splice(setIdx,1); renderExList(); bumpStats(); });
+    return tr;
+  }
+
+  function bumpStats(){
+    const sets = session.exercises.reduce((a,e)=>a+e.sets.length,0);
+    const vol = session.exercises.reduce((a,e)=>a+e.sets.reduce((x,s)=>x+s.w*s.r,0),0);
+    $('#setsToday').textContent = sets; $('#volToday').textContent = fmt(vol);
+  }
+
+  // Best & last from DB
+  function getBestAndLast(name){
+    const all=[]; DB.sessions.forEach(sess=>{
+      (sess.exercises||[]).forEach(ex=>{ if(ex.name===name) all.push(...ex.sets); });
+    });
+    const best = all.sort((a,b)=> (b.w*b.r)-(a.w*a.r))[0];
+    // last set from last session containing this exercise
+    let last=null; for(let i=DB.sessions.length-1;i>=0;i--){
+      const ex = (DB.sessions[i].exercises||[]).find(e=>e.name===name);
+      if(ex && ex.sets.length){ last = ex.sets[ex.sets.length-1]; break; }
+    }
+    return {best,last};
+  }
+
+  // ===== History =====
+  function renderHistory(){
+    const box = $('#history'); box.innerHTML='';
+    if(!DB.sessions.length){ box.innerHTML='<span class="muted">No sessions yet.</span>'; return; }
+    [...DB.sessions].reverse().forEach(sess=>{
+      const det=document.createElement('details');
+      const vol = sess.exercises.reduce((a,e)=>a+e.sets.reduce((x,s)=>x+s.w*s.r,0),0);
+      det.innerHTML = `<summary>${sess.date} • ${sess.split} <span class="tag">${sess.exercises.length} exercises</span> <span class="tag">${fmt(vol)} ${DB.unit}</span></summary>`;
+      const inner=document.createElement('div'); inner.style.padding='0 12px 12px';
+      sess.exercises.forEach(ex=>{
+        const t=document.createElement('table'); t.style.marginTop='10px';
+        t.innerHTML = `<thead><tr><th colspan="6" style="text-align:left">${ex.name}</th></tr><tr><th>#</th><th>Weight</th><th>Reps</th><th>RPE</th><th>Est.1RM</th><th>Notes</th></tr></thead>`;
+        const tb=document.createElement('tbody'); ex.sets.forEach((s,i)=>{
+          const tr=document.createElement('tr');
+          tr.innerHTML = `<td>${i+1}</td><td>${fmt(s.w)} ${DB.unit}</td><td>${s.r}</td><td>${s.e||''}</td><td>${fmt(epley(s.w,s.r))} ${DB.unit}</td><td>${s.notes||''}</td>`; tb.appendChild(tr);
+        }); t.appendChild(tb); inner.appendChild(t);
+      });
+      const row=document.createElement('div'); row.className='row'; row.style.marginTop='10px';
+      const useBtn=document.createElement('button'); useBtn.className='secondary'; useBtn.textContent='Load as template';
+      useBtn.onclick=()=>{ session = JSON.parse(JSON.stringify(sess)); session.date=todayISO(); renderAll(); };
+      const delBtn=document.createElement('button'); delBtn.className='danger'; delBtn.textContent='Delete session';
+      delBtn.onclick=()=>{ if(confirm('Delete this session?')){ DB.sessions = DB.sessions.filter(s=>!(s.date===sess.date && s.split===sess.split && s===sess)); save(DB); renderHistory(); } };
+      row.appendChild(useBtn); row.appendChild(delBtn); inner.appendChild(row);
+      det.appendChild(inner); box.appendChild(det);
+    });
+  }
+
+  // ===== Event wiring & save/load =====
+  function renderAll(){
+    $('#date').value = session.date; $('#split').value = session.split; $('#restSec').value=session.restSec;
+    populateExercisePicker(); renderExList(); bumpStats(); setUnitUI(); renderHistory(); renderTimer();
+  }
+
+  $('#date').addEventListener('change',e=> session.date=e.target.value);
+  $('#split').addEventListener('change',e=>{ session.split=e.target.value; populateExercisePicker(); });
+  $('#restSec').addEventListener('input',e=> session.restSec=Number(e.target.value));
+  $('#unitToggle').addEventListener('change',e=>{ DB.unit = e.target.checked? 'lb':'kg'; save(DB); setUnitUI(); renderExList(); renderHistory(); });
+
+  $('#addExercise').addEventListener('click',()=>{
+    const name = $('#customExercise').value.trim() || $('#exercisePicker').value;
+    if(!name) return; session.exercises.push({name,sets:[]}); $('#customExercise').value=''; renderExList();
+  });
+
+  $('#newSession').addEventListener('click',()=>{
+    if(session.exercises.some(e=>e.sets.length) && !confirm('Discard current session?')) return;
+    session = {date:todayISO(), split:$('#split').value, restSec:Number($('#restSec').value||90), exercises:[]};
+    renderAll();
+  });
+
+  $('#saveSession').addEventListener('click',()=>{
+    if(!session.exercises.some(e=>e.sets.length)) { alert('Add at least one set before saving.'); return; }
+    // Remove any existing session with same date & split (avoid duplicates when re-saving)
+    DB.sessions = DB.sessions.filter(s=> !(s.date===session.date && s.split===session.split));
+    DB.sessions.push(JSON.parse(JSON.stringify(session)));
+    DB.sessions.sort((a,b)=> a.date.localeCompare(b.date));
+    save(DB); renderHistory();
+    $('#lastSave').textContent = 'Saved ✔ ' + new Date().toLocaleTimeString();
+  });
+
+  // Timer controls
+  $('#startTimer').onclick=()=>startTimer(); $('#stopTimer').onclick=stopTimer; $('#resetTimer').onclick=resetTimer;
+
+  // Export CSV
+  function toCSV(){
+    const rows = [['date','split','exercise','set','weight('+DB.unit+')','reps','RPE','est1RM('+DB.unit+')','notes']];
+    DB.sessions.forEach(s=>{
+      s.exercises.forEach(ex=>{
+        ex.sets.forEach((set,i)=>{
+          rows.push([s.date,s.split,ex.name,i+1,set.w,set.r,set.e||'',epley(set.w,set.r).toFixed(1), (set.notes||'').replace(/\n/g,' ') ]);
+        });
+      });
+    });
+    return rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  }
+  function download(name, text, type='text/plain'){
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); URL.revokeObjectURL(a.href);
+  }
+  $('#btn-export').onclick=()=> download('workout-log.csv', toCSV(), 'text/csv');
+  $('#btn-backup').onclick=()=> download('workout-backup.json', JSON.stringify(DB,null,2));
+
+  // Init
+  session.date = todayISO();
+  document.addEventListener('DOMContentLoaded',()=>{ renderAll(); });
+  </script>
+</body>
+</html>
